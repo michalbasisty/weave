@@ -235,24 +235,23 @@ func Handler(c Config) http.Handler {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, 200, map[string]any{"changes": panelSpecs(g), "capabilities": panelCapabilities(c.Root, g), "views": panelViews(c.Root, g)})
+		writeJSON(w, 200, SpecsPayload(c.Root, g))
 	})
 
 	// spec renders one spec file for people. Only Markdown under specs/ is served, and
 	// the renderer escapes before it adds a tag. text is the source the editor starts
 	// from.
 	mux.HandleFunc("/api/spec", func(w http.ResponseWriter, r *http.Request) {
-		rel, ok := specRel(r.URL.Query().Get("path"))
-		if !ok {
-			writeJSON(w, 400, map[string]string{"error": "a path under specs/ ending .md"})
-			return
-		}
-		md, err := weave.ReadSpecText(c.Root, rel, 512*1024)
+		page, err := SpecPage(c.Root, r.URL.Query().Get("path"))
 		if err != nil {
-			writeJSON(w, 400, map[string]string{"error": weave.ErrUnreadable.Error()})
+			msg := weave.ErrUnreadable.Error()
+			if err == error(badSpecPath) {
+				msg = err.Error()
+			}
+			writeJSON(w, 400, map[string]string{"error": msg})
 			return
 		}
-		writeJSON(w, 200, map[string]any{"path": rel, "title": specTitle(md), "text": md, "html": renderSpecMD(md)})
+		writeJSON(w, 200, page)
 	})
 
 	// spec-save replaces one spec file: the panel's editor writes through the same lock
@@ -267,25 +266,14 @@ func Handler(c Config) http.Handler {
 			writeJSON(w, 400, map[string]string{"error": "path and text are required"})
 			return
 		}
-		rel, ok := specRel(body.Path)
-		if !ok {
-			writeJSON(w, 400, map[string]string{"error": "a path under specs/ ending .md"})
-			return
-		}
-		if size, err := weave.SpecFileSize(c.Root, rel); err != nil || size > 512*1024 {
-			writeJSON(w, 400, map[string]string{"error": weave.ErrUnreadable.Error()})
-			return
-		}
-		if len(body.Text) > 512*1024 {
-			writeJSON(w, 400, map[string]string{"error": "a spec is at most 512 KB"})
-			return
-		}
-		if err := weave.SaveSpecText(c.Root, rel, body.Text); err != nil {
-			if errors.Is(err, weave.ErrSpecTarget) {
-				writeJSON(w, 400, map[string]string{"error": weave.ErrUnreadable.Error()})
-				return
+		rel, err := SaveSpec(c.Root, body.Path, body.Text)
+		if err != nil {
+			status := 500
+			var bad badSpec
+			if errors.As(err, &bad) {
+				status = 400
 			}
-			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			writeJSON(w, status, map[string]string{"error": err.Error()})
 			return
 		}
 		writeJSON(w, 200, map[string]any{"ok": true, "path": rel, "bytes": len(body.Text)})
@@ -423,6 +411,58 @@ func specRel(p string) (string, bool) {
 		return "", false
 	}
 	return rel, true
+}
+
+// SpecsPayload is every change record with its tasks, every capability spec,
+// and every screen with what it reaches and the capability that owns it. The
+// panel's Specs drawer and `weave spec list --json` both serve it.
+func SpecsPayload(root string, g *weave.Graph) map[string]any {
+	return map[string]any{"changes": panelSpecs(g), "capabilities": panelCapabilities(root, g), "views": panelViews(root, g)}
+}
+
+// badSpec is a request the caller got wrong (bad path, too large, not a spec
+// file), as opposed to a failure while writing. Its text is shown as is.
+type badSpec string
+
+func (b badSpec) Error() string { return string(b) }
+
+const badSpecPath = badSpec("a path under specs/ ending .md")
+
+// SpecPage reads one Markdown file under specs/: its source, its title, and HTML
+// rendered for people (escaped before any tag is added). Reads go through the
+// os.Root-pinned reader, so a link planted under specs/ cannot leave it.
+func SpecPage(root, p string) (map[string]any, error) {
+	rel, ok := specRel(p)
+	if !ok {
+		return nil, badSpecPath
+	}
+	md, err := weave.ReadSpecText(root, rel, 512*1024)
+	if err != nil {
+		return nil, weave.ErrUnreadable
+	}
+	return map[string]any{"path": rel, "title": specTitle(md), "text": md, "html": renderSpecMD(md)}, nil
+}
+
+// SaveSpec replaces one existing spec file under specs/, through the same lock as
+// the task writer and a temp file, so a reader never sees half a document.
+func SaveSpec(root, p, text string) (string, error) {
+	rel, ok := specRel(p)
+	if !ok {
+		return "", badSpecPath
+	}
+	if size, err := weave.SpecFileSize(root, rel); err != nil || size > 512*1024 {
+		return "", badSpec(weave.ErrUnreadable.Error())
+	}
+	if len(text) > 512*1024 {
+		return "", badSpec("a spec is at most 512 KB")
+	}
+	if err := weave.SaveSpecText(root, rel, text); err != nil {
+		if errors.Is(err, weave.ErrSpecTarget) {
+			return "", badSpec(weave.ErrUnreadable.Error())
+		}
+		return "", err
+	}
+	return rel, nil
 }
 
 type panelTask struct {
