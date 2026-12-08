@@ -735,6 +735,15 @@ func Impact(g *Graph, inputs []string) string {
 		}
 		out = append(out, line)
 	}
+	if ls := LearningsFor(learningsAt(g.Root), ScopeOf(f, true), 0); len(ls) > 0 {
+		out = append(out, "learned   "+strconv.Itoa(len(ls))+" team learning(s) about what this reaches")
+		for _, l := range head(ls, 5) {
+			out = append(out, "  "+LearnLine(l, 100))
+		}
+		if len(ls) > 5 {
+			out = append(out, "  +"+strconv.Itoa(len(ls)-5)+" more: weave learn list")
+		}
+	}
 	if len(f.Untested) > 0 {
 		out = append(out, "untested  "+strconv.Itoa(len(f.Untested))+" endpoint(s) with no direct test")
 		out = append(out, indent("  ", head(f.Untested, 4))...)
@@ -877,6 +886,15 @@ func Context(g *Graph, inputs []string, budgetTokens float64, depth string) stri
 	}
 	if len(f.Suspect) > 0 {
 		push("suspect   " + strings.Join(head(f.Suspect, 3), ", ") + " — spec changed, code not re-checked")
+	}
+
+	// Learnings are the team's: what was decided or ruled out about what this file
+	// declares and calls. Only those about it, two at most, one line each; the file
+	// holds the reason.
+	for _, l := range LearningsFor(learningsAt(g.Root), ScopeOf(f, false), 2) {
+		if !push("learned   " + LearnLine(l, 100)) {
+			break
+		}
 	}
 
 	// Notes are a previous reader's claim, never evidence: one line each, labelled.

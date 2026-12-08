@@ -71,6 +71,17 @@ func (r Result) Markdown() string {
 		}
 		b.WriteString("\n")
 	}
+	if len(r.Learnings) > 0 {
+		b.WriteString("**Team learnings this change touches**\n\n")
+		for i, l := range r.Learnings {
+			if i == 10 {
+				fmt.Fprintf(&b, "- … %d more\n", len(r.Learnings)-10)
+				break
+			}
+			fmt.Fprintf(&b, "- %s _(%s)_ `%s`\n", mdEscape(l.Title), l.Kind, l.Path)
+		}
+		b.WriteString("\n")
+	}
 	if r.Diagram != "" {
 		b.WriteString("**Blast radius**\n\n" + r.Diagram + "\n")
 	}

@@ -67,6 +67,8 @@ type Finding struct {
 	Caller string `json:"caller,omitempty"`
 	// Requirement is the requirement id a finding is about, when it has one.
 	Requirement string `json:"requirement,omitempty"`
+	// Learning is the .weave/learnings file whose rule the finding enforces.
+	Learning string `json:"learning,omitempty"`
 }
 
 // Status is the run's verdict in one word. Operational outranks a contract
@@ -97,15 +99,16 @@ func OperationalResult(scope, message string) Result {
 }
 
 type jsonReport struct {
-	Scope     string    `json:"scope"`
-	Status    string    `json:"status"`
-	ExitCode  int       `json:"exitCode"`
-	Findings  []Finding `json:"findings"`
-	Changes   []string  `json:"changes,omitempty"`
-	Pages     []string  `json:"pages,omitempty"`
-	Endpoints []string  `json:"endpoints,omitempty"`
-	Commands  []string  `json:"commands,omitempty"`
-	Broken    []Broken  `json:"broken,omitempty"`
+	Scope     string         `json:"scope"`
+	Status    string         `json:"status"`
+	ExitCode  int            `json:"exitCode"`
+	Findings  []Finding      `json:"findings"`
+	Changes   []string       `json:"changes,omitempty"`
+	Pages     []string       `json:"pages,omitempty"`
+	Endpoints []string       `json:"endpoints,omitempty"`
+	Commands  []string       `json:"commands,omitempty"`
+	Broken    []Broken       `json:"broken,omitempty"`
+	Learnings []LearningNote `json:"learnings,omitempty"`
 }
 
 // JSON renders the result for a script. The document is stable and complete:
@@ -126,6 +129,7 @@ func (r Result) JSON() ([]byte, error) {
 		Endpoints: r.Endpoints,
 		Commands:  r.Commands,
 		Broken:    r.Broken,
+		Learnings: r.Learnings,
 	}, "", "  ")
 }
 

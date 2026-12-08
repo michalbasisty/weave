@@ -28,6 +28,10 @@ Use it for questions that span the app, where it replaces several searches:
 
 For a change inside one file you can find with one grep, skip it: each extra call costs
 more than it saves. The gate runs on its own when you stop.
+
+` + "`learned`" + ` lines are the team's decisions about that code: follow them. When the user
+corrects how something is done here, or you rule an approach out, save it:
+` + "`weave learn add \"<the rule>\" --about <file or \"GET /route\"> --why \"…\"`" + `.
 ` + agentEnd + "\n"
 
 // writeAgentBlock adds the weave section to an agent instructions file, creating

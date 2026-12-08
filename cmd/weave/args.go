@@ -19,6 +19,9 @@ var valueFlags = map[string]bool{
 	"--out": true, "--against": true, "--runs": true, "--file": true,
 	"--note": true, "--from": true, "--since": true, "--depth": true,
 	"--port": true, "--format": true, "--title": true, "--only": true,
+	"--about": true, "--why": true, "--kind": true, "--source": true,
+	"--forbid-call": true, "--forbid-text": true, "--in": true,
+	"--commits": true, "--prs": true, "--repo": true, "--max": true,
 }
 
 var boolFlags = map[string]bool{
@@ -26,7 +29,8 @@ var boolFlags = map[string]bool{
 	"--clear": true, "--hooks": true, "--manager": true, "--new-token": true,
 	"--no-delta": true, "--no-open": true, "--prune": true, "--regex": true,
 	"--upgrade": true, "--help": true, "--version": true, "--confirm-stopped": true,
-	"--json": true, "--live": true, "--all-tools": true, "--no-instructions": true,
+	"--drafts": true, "--json": true, "--warn": true,
+	"--live": true, "--all-tools": true, "--no-instructions": true,
 }
 
 // commands is every subcommand main dispatches. Validating it before pickRoot
@@ -40,7 +44,7 @@ var commands = map[string]bool{
 	"check": true, "hook": true, "fires": true, "delta": true,
 	"gain": true, "evidence": true, "ask": true, "spec": true,
 	"init": true, "mcp": true, "help": true, "version": true,
-	"demo": true, "live": true,
+	"learn": true, "learnings": true, "demo": true, "live": true,
 }
 
 func knownCommand(c string) bool { return commands[c] }

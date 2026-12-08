@@ -38,6 +38,9 @@ type Result struct {
 	Diagram string
 	// Blast is the same blast radius as data, uncapped.
 	Blast Blast
+	// Learnings are the team's learnings about what the change reaches that it
+	// does not break: the reasons a reviewer should have in mind.
+	Learnings []LearningNote
 }
 
 // Code is the process status for a result: 0 pass, 1 contract failure, 2 when
@@ -80,6 +83,13 @@ func (r Result) Text() string {
 	}
 	for _, w := range r.Warnings {
 		lines = append(lines, "  warn "+w)
+	}
+	for i, l := range r.Learnings {
+		if i == 3 {
+			lines = append(lines, fmt.Sprintf("  learn +%d more: weave learn list", len(r.Learnings)-3))
+			break
+		}
+		lines = append(lines, "  learn "+l.Title+" ("+l.Path+")")
 	}
 	for _, c := range r.Commands {
 		lines = append(lines, "  run  "+c)
@@ -485,6 +495,24 @@ func Run(g *weave.Graph, root, against string, strict bool, files []string) Resu
 		for _, e := range f.Endpoints {
 			res.Endpoints = append(res.Endpoints, e.Name)
 		}
+	}
+
+	if f != nil {
+		// forbid-text reads the lines this change added: the range the change set
+		// came from, or the working tree against HEAD. Named files with no git
+		// change count whole.
+		textRange := ""
+		switch {
+		case against != "":
+			textRange = against + "...HEAD"
+		case localChanges:
+			textRange = "HEAD"
+		}
+		lr := checkLearnings(g, baseGraph, root, textRange, f)
+		errors = append(errors, lr.errors...)
+		warnings = append(warnings, lr.warnings...)
+		res.Findings = append(res.Findings, lr.findings...)
+		res.Learnings = lr.notes
 	}
 
 	scope := ""
