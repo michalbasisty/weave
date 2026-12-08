@@ -255,7 +255,8 @@
   ]);
   const wikiBody = el('div', { class: 'wwikibody' });
   const wikiPage = el('div', { class: 'wfullpage wwikipage' }, [wikiBar, wikiBody]);
-  const fullHost = el('section', { id: 'wfullview' }, [specsPage, wikiPage]);
+  const learnPage = el('div', { class: 'wfullpage wspecspage wlearnpage' });
+  const fullHost = el('section', { id: 'wfullview' }, [specsPage, learnPage, wikiPage]);
   if (main) main.append(fullHost);
 
   let activeFull = '';
@@ -556,8 +557,8 @@
     home.append(chev());
 
     const here = el('li', {});
-    if (kind === 'wiki') {
-      here.append(el('span', { 'aria-current': 'page', text: 'Wiki' }));
+    if (kind === 'wiki' || kind === 'learnings') {
+      here.append(el('span', { 'aria-current': 'page', text: kind === 'wiki' ? 'Wiki' : 'Learnings' }));
       ol.append(home, here);
     } else if (name) {
       here.append(el('a', { href: '#specs', text: 'Specs' }));
@@ -578,7 +579,10 @@
     main.classList.add('wfull');
     specsPage.dataset.on = kind === 'specs' ? '1' : '0';
     wikiPage.dataset.on = kind === 'wiki' ? '1' : '0';
-    if (kind === 'specs') {
+    learnPage.dataset.on = kind === 'learnings' ? '1' : '0';
+    if (kind === 'learnings') {
+      renderLearnings(learnPage);
+    } else if (kind === 'specs') {
       if (name) renderSpecPage(specsPage, name);
       else renderSpecs(specsPage);
     } else if (!wikiBody.querySelector('iframe') && !wikiBody.querySelector('pre')) {
@@ -587,11 +591,78 @@
     setCrumbs(kind, name);
   };
 
+  /* ------------------------------------------------------------ learnings */
+  // What the team decided about parts of the app, from .weave/learnings. Rules the
+  // gate enforces first, then the rest; seeded drafts last, with Accept and Drop.
+  const KIND_WORD = { rule: 'rule', decision: 'decision', warning: 'warning', 'ruled-out': 'ruled out', note: 'note' };
+  const ruleWords = r => {
+    const parts = [];
+    if (r.forbidCall) parts.push('no new call to ' + r.forbidCall + (r.from && r.from.length ? ' from ' + r.from.join(', ') : ''));
+    if (r.forbidText) parts.push('no new line matching ' + r.forbidText + (r.in && r.in.length ? ' in ' + r.in.join(', ') : ''));
+    return parts.join('; ') + (r.severity === 'warning' ? ' (warns)' : ' (fails the gate)');
+  };
+  const learnCard = (l, reload) => {
+    const head = el('div', { class: 'wspechead' }, [
+      el('b', { class: 'wlearntitle', text: l.title }),
+      el('span', { class: 'wkind', text: (l.draft ? 'draft · ' : '') + (KIND_WORD[l.kind] || l.kind) }),
+    ]);
+    const kids = [head];
+    if (l.about && l.about.length) {
+      kids.push(el('div', { class: 'wlearnabout' }, l.about.map(a => el('code', { text: a }))));
+    }
+    if (l.rule) kids.push(el('p', { class: 'wlearnrule', text: 'Gate: ' + ruleWords(l.rule) }));
+    if (l.problem) kids.push(el('p', { class: 'wbad', text: 'Cannot be read: ' + l.problem }));
+    if (l.why) kids.push(el('p', { class: 'wlearnwhy', text: l.why }));
+    const meta = [l.path, l.source, l.date].filter(Boolean).join(' · ');
+    kids.push(el('p', { class: 'whint', text: meta }));
+    if (l.draft) {
+      const act = (path, label) => {
+        const b = el('button', { type: 'button', class: 'wmark', text: label });
+        b.addEventListener('click', () => {
+          b.disabled = true;
+          api(path, { name: l.name }).then(r => {
+            if (r.error) { b.disabled = false; b.textContent = r.error; return; }
+            reload();
+          }).catch(() => { b.disabled = false; });
+        });
+        return b;
+      };
+      kids.push(el('div', { class: 'wlearnacts' }, [act('api/learning-accept', 'Accept'), act('api/learning-drop', 'Drop')]));
+    }
+    return el('section', { class: 'wspec wlearn' + (l.draft ? ' draft' : '') + (l.rule ? (l.rule.severity === 'warning' ? ' warnrule' : ' rule') : '') }, kids);
+  };
+  const renderLearnings = host => {
+    const reload = () => renderLearnings(host);
+    api('api/learnings').then(r => {
+      const all = r.learnings || [];
+      const nodes = [el('p', { class: 'whint', text: 'Decisions, rules and dead ends, pinned to the endpoints, screens, tables and paths they are about. context() and impact() show one only when a change touches what it is about; one with a rule fails weave check when a change adds what it forbids. They live in ' + (r.dir || '.weave/learnings') + '; commit them.' })];
+      if (!all.length) {
+        nodes.push(el('section', { class: 'wempty' }, [
+          el('b', { text: 'No learnings yet' }),
+          el('p', { html: 'Write one when a decision is made: <code>weave learn add "Orders go through the BFF" --about "GET /v1/orders" --why "…"</code>. Add <code>--forbid-call "GET /v1/orders"</code> and the gate enforces it.' }),
+          el('p', { html: 'Or start from history: <code>weave learn seed</code> drafts learnings from reverts, commit messages and merged PR review comments, for you to accept here.' }),
+        ]));
+      }
+      const active = all.filter(l => !l.draft);
+      const rank = l => (l.rule && l.rule.severity === 'error' ? 0 : l.rule ? 1 : l.kind === 'warning' ? 2 : l.kind === 'ruled-out' ? 3 : 4);
+      active.sort((a, b) => rank(a) - rank(b) || (b.date || '').localeCompare(a.date || ''));
+      for (const l of active) nodes.push(learnCard(l, reload));
+      const drafts = all.filter(l => l.draft);
+      if (drafts.length) {
+        nodes.push(el('h3', { class: 'wlearnh', text: drafts.length + ' draft(s) to review' }));
+        nodes.push(el('p', { class: 'whint', text: 'Seeded from history. A draft stays out of context and the gate until it is accepted; edit the file first if the title is not quite the rule.' }));
+        for (const l of drafts) nodes.push(learnCard(l, reload));
+      }
+      host.replaceChildren(...nodes);
+    }).catch(() => host.replaceChildren(el('p', { class: 'whint', text: 'Learnings could not be read.' })));
+  };
+
   const hideFull = () => {
     if (!main) return;
     main.classList.remove('wfull');
     specsPage.dataset.on = '0';
     wikiPage.dataset.on = '0';
+    learnPage.dataset.on = '0';
   };
 
   // The map owns #tabs; the two views are appended after Checks and restored whenever
@@ -602,6 +673,7 @@
     if (!nav.querySelector('[data-wtab]')) {
       const icon = d => '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="' + d + '"/></svg>';
       nav.append(el('a', { href: '#specs', 'data-wtab': 'specs', html: icon('M4 2.5h5.5L12 5v8.5H4zM9.5 2.5V5H12M6 8h4M6 10.5h4') + '<span class="tl">Specs</span>' }));
+      nav.append(el('a', { href: '#learnings', 'data-wtab': 'learnings', title: 'What the team decided, ruled out and enforces', html: icon('M8 1.5a4 4 0 0 0-2.5 7.1V11h5V8.6A4 4 0 0 0 8 1.5zM6 13h4M6.5 14.5h3') + '<span class="tl">Learnings</span>' }));
       nav.append(el('a', { href: '#wiki', 'data-wtab': 'wiki', html: icon('M2.5 3.5h4a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 0-1.5-1.5h-4zM13.5 3.5h-4A1.5 1.5 0 0 0 8 5v8a1.5 1.5 0 0 1 1.5-1.5h4z') + '<span class="tl">Wiki</span>' }));
       nav.append(el('a', { href: 'live', 'data-wtab': 'live', title: 'The map, lit up by your uncommitted change as you edit', html: icon('M1.5 8h3l2-4.5 3 9 2-4.5h3') + '<span class="tl">Live</span>' }));
     }
@@ -620,9 +692,11 @@
 
   const route = () => {
     const h = location.hash;
-    if (h === '#specs' || h.startsWith('#specs/') || h === '#wiki') {
+    if (h === '#specs' || h.startsWith('#specs/') || h === '#wiki' || h === '#learnings') {
       let name = '';
-      if (h.startsWith('#specs/')) {
+      if (h === '#learnings') {
+        activeFull = 'learnings';
+      } else if (h.startsWith('#specs/')) {
         activeFull = 'specs';
         try { name = decodeURIComponent(h.slice(7)); } catch (e) { name = ''; }
       } else {

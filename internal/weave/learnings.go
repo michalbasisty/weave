@@ -150,6 +150,9 @@ func ParseLearning(name string, raw []byte) *Learning {
 		} else {
 			if err := yaml.Unmarshal([]byte(text[4:4+end]), &front); err != nil {
 				l.Problem = "front matter: " + strings.TrimPrefix(err.Error(), "yaml: ")
+				if strings.Contains(err.Error(), "mapping values") {
+					l.Problem += " (put a value that contains \": \" in quotes)"
+				}
 			}
 			body = text[4+end+4:]
 			if i := strings.IndexByte(body, '\n'); i >= 0 {

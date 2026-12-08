@@ -123,6 +123,7 @@ func (c Config) authed(r *http.Request) bool {
 func Handler(c Config) http.Handler {
 	mux := http.NewServeMux()
 	c.liveRoutes(mux)
+	c.learningRoutes(mux)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {

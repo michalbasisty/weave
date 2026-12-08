@@ -233,3 +233,15 @@ main.wfull #wfullview { display: block; }
   .wgate { padding: 0 9px; }
   .wbar { margin-left: var(--s2); padding-left: var(--s2); }
 }
+
+/* learnings */
+.wlearn.rule { border-left: 3px solid var(--bad, #cf222e); }
+.wlearn.warnrule { border-left: 3px solid var(--warn, #9a6700); }
+.wlearn.draft { border-style: dashed; }
+.wlearntitle { font: 600 var(--fs-s) var(--ui) !important; }
+.wlearnabout { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
+.wlearnabout code { font: var(--fs-xs) var(--mono); padding: 1px 6px; border: 1px solid var(--rule); border-radius: 4px; color: var(--ink2); }
+.wlearnrule { margin: 4px 0; font: var(--fs-xs) var(--mono); color: var(--ink); }
+.wlearnwhy { margin: 6px 0; font-size: var(--fs-s); color: var(--ink2); line-height: 1.55; white-space: pre-wrap; max-width: 80ch; }
+.wlearnacts { display: flex; gap: 8px; margin-top: 6px; }
+.wlearnh { margin: 28px 0 4px; font: 600 var(--fs-m) var(--ui); color: var(--ink); }
