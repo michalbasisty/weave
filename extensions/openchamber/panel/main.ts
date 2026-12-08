@@ -1,4 +1,4 @@
-// The weave panel. Three tabs:
+// The weave panel. Four tabs:
 // - Map: the open project's screens, endpoints, modules and tables, a plain-word
 //   search, and a page per item with what it links to, what it is, and what a
 //   change to it reaches. Every item links to its neighbours.
@@ -6,6 +6,8 @@
 //   and a button that hands the failures to the agent.
 // - Specs: the project's change records with their tasks, to tick, read, edit,
 //   start, or hand to the agent as the next task; capability specs; new changes.
+// - Learnings: what the team decided, ruled out and enforces about this app
+//   (.weave/learnings), with Accept for drafts seeded from history.
 // - Settings: which weave runs, updating it, and what the extension does on its own.
 // Every answer comes from the extension's local service.
 import { connectHost, HostRequestError, type GuestItem } from '@openchamber/sdk';
@@ -21,7 +23,9 @@ type Overview = { screens: number; endpoints: number; modules: number; tables: n
 type Hit = { kind: string; name: string; file: string };
 type Ref = { id: string; kind: string; name: string; file: string };
 type NodeView = { id: string; kind: string; name: string; file: string; line: number | null; desc: string; groups: { label: string; items: Ref[]; total: number }[] };
-type Fail = { label: string; closest: string; at: string; text: string };
+type Fail = { label: string; closest: string; at: string; text: string; why?: string; learning?: string };
+type LearningRule = { forbidCall?: string; from?: string[]; forbidText?: string; in?: string[]; severity: 'error' | 'warning' };
+type Learning = { path: string; name: string; title: string; kind: string; about: string[] | null; why?: string; source?: string; date?: string; draft?: boolean; rule?: LearningRule; problem?: string };
 type Gate = { ok: boolean; head: string; fails: Fail[]; warns: string[]; tests: string[]; out: string; error?: string };
 type Changes = { files: { file: string; state: string }[]; gate: Gate; impact: string; error?: string };
 type About = {
@@ -76,6 +80,12 @@ style.textContent = (`
   .w-fail { border: 1px solid var(--oc-border); border-left: 3px solid var(--oc-error, #e5484d); border-radius: var(--oc-radius); padding: 6px 8px; }
   .w-fail b { font: 600 12px var(--oc-mono); }
   .w-fail div { font-size: 12px; color: var(--oc-muted); overflow-wrap: anywhere; }
+  .w-learn { display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--oc-border); border-radius: var(--oc-radius); padding: 8px; }
+  .w-learn.rule { border-left: 3px solid var(--oc-error, #e5484d); }
+  .w-learn.warn { border-left: 3px solid var(--oc-warning, #d97706); }
+  .w-learn.draft { border-style: dashed; }
+  .w-learn .w-title { white-space: normal; }
+  .w-why { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .w-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 12px; }
   .w-kv span:nth-child(odd) { color: var(--oc-muted); }
   .w-kv span:nth-child(even) { overflow-wrap: anywhere; font-family: var(--oc-mono); }
@@ -110,7 +120,9 @@ const button = (parent: Element, label: string, onClick: () => void, variant?: '
 // ---------------------------------------------------------------- state
 
 let directory: string | null = null;
-let tab: 'map' | 'changes' | 'specs' | 'settings' = 'map';
+let tab: 'map' | 'changes' | 'specs' | 'learnings' | 'settings' = 'map';
+let learnings: Learning[] | null = null;
+let learningsError: string | null = null;
 let kind: Kind = 'page';
 let query = '';
 let overview: Overview | null = null;
@@ -156,13 +168,14 @@ const body = el('div', 'w-body');
 wrap.append(tabsSlot, bannerSlot, body);
 
 const tabs = mountTabs(tabsSlot, {
-  items: [{ id: 'map', label: 'Map' }, { id: 'changes', label: 'Changes' }, { id: 'specs', label: 'Specs' }, { id: 'settings', label: 'Settings' }],
+  items: [{ id: 'map', label: 'Map' }, { id: 'changes', label: 'Changes' }, { id: 'specs', label: 'Specs' }, { id: 'learnings', label: 'Learnings' }, { id: 'settings', label: 'Settings' }],
   activeId: tab, trackBackground: true,
   onChange: (id) => {
     tab = id as typeof tab;
     if (tab === 'changes') void loadChanges();
     if (tab === 'specs') void loadSpecs();
     if (tab === 'settings') void loadAbout();
+    if (tab === 'learnings') void loadLearnings();
     paint();
   },
 });
@@ -190,6 +203,7 @@ const paint = (): void => {
       { id: 'map', label: 'Map' },
       { id: 'changes', label: 'Changes', ...(changes && !changes.error && !changes.gate.error && changes.gate.fails.length ? { count: changes.gate.fails.length } : {}) },
       { id: 'specs', label: 'Specs', ...(openChanges() ? { count: openChanges() } : {}) },
+      { id: 'learnings', label: 'Learnings', ...(learnings?.some((l) => l.draft) ? { count: learnings.filter((l) => l.draft).length } : {}) },
       { id: 'settings', label: 'Settings' },
     ],
   });
@@ -198,6 +212,7 @@ const paint = (): void => {
   if (tab === 'map') paintMap();
   else if (tab === 'changes') paintChanges();
   else if (tab === 'specs') paintSpecs();
+  else if (tab === 'learnings') paintLearnings();
   else paintSettings();
 };
 
@@ -388,7 +403,7 @@ const paintChanges = (): void => {
   body.append(verdict);
   for (const f of g.fails ?? []) {
     const box = el('div', 'w-fail');
-    box.append(el('b', undefined, f.label), el('div', undefined, f.closest ? `closest now: ${f.closest}` : 'no route serves it'));
+    box.append(el('b', undefined, f.label), el('div', undefined, f.why ? `${f.why} — a team rule (${f.learning})` : f.closest ? `closest now: ${f.closest}` : 'no route serves it'));
     if (f.at) {
       const at = el('button', 'w-chip', f.at);
       at.style.marginTop = '4px';
@@ -671,6 +686,101 @@ const paintSpecFile = (v: Extract<SpecView, { kind: 'file' }>): void => {
   }
 };
 
+// ---------------------------------------------------------------- Learnings
+
+const KIND_WORD: Record<string, string> = { rule: 'rule', decision: 'decision', warning: 'warning', 'ruled-out': 'ruled out', note: 'note' };
+const ruleWords = (r: LearningRule): string => [
+  r.forbidCall ? `no new call to ${r.forbidCall}${r.from?.length ? ` from ${r.from.join(', ')}` : ''}` : '',
+  r.forbidText ? `no new line matching ${r.forbidText}${r.in?.length ? ` in ${r.in.join(', ')}` : ''}` : '',
+].filter(Boolean).join('; ') + (r.severity === 'warning' ? ' (warns)' : ' (fails the gate)');
+
+const learningText = (l: Learning): string => [
+  `${l.title} (${KIND_WORD[l.kind] ?? l.kind}, ${l.path})`,
+  ...(l.rule ? [`Gate: ${ruleWords(l.rule)}`] : []),
+  ...(l.why ? ['', l.why] : []),
+].join('\n');
+
+const learningCard = (l: Learning): HTMLElement => {
+  const box = el('div', 'w-learn');
+  if (l.rule) box.classList.add(l.rule.severity === 'warning' ? 'warn' : 'rule');
+  if (l.draft) box.classList.add('draft');
+  const head = el('div', 'w-head');
+  head.append(el('div', 'w-title', l.title));
+  const badge = slot();
+  mountBadge(badge, { label: (l.draft ? 'draft · ' : '') + (KIND_WORD[l.kind] ?? l.kind), tone: l.rule ? (l.rule.severity === 'warning' ? 'warning' : 'error') : l.draft ? 'neutral' : 'info' });
+  head.append(badge);
+  box.append(head);
+  if (l.about?.length) {
+    const chips = el('div', 'w-chips');
+    for (const a of l.about) chips.append(el('span', 'w-chip', a));
+    box.append(chips);
+  }
+  if (l.rule) box.append(el('div', 'w-file', `gate: ${ruleWords(l.rule)}`));
+  if (l.problem) box.append(el('div', 'w-desc', `cannot be read: ${l.problem}`));
+  if (l.why) box.append(el('div', 'w-why', l.why));
+  box.append(el('div', 'w-file', [l.path, l.source, l.date].filter(Boolean).join(' · ')));
+  const row = el('div', 'w-row');
+  if (l.draft) button(row, 'Accept', () => void acceptLearning(l.name));
+  button(row, 'Add to chat', () => toChat(learningText(l)), l.draft ? 'outline' : undefined);
+  box.append(row);
+  return box;
+};
+
+const paintLearnings = (): void => {
+  if (!directory) return;
+  if (learningsError) {
+    const s = slot();
+    mountEmpty(s, { title: learningsError });
+    body.append(s);
+    return;
+  }
+  if (!learnings) {
+    const s = slot();
+    mountSpinner(s, {});
+    body.append(s);
+    return;
+  }
+  body.append(el('div', 'w-desc', 'What the team decided, ruled out and enforces, pinned to the routes, screens, tables and paths it is about. The agent sees one only when it touches what it is about; one with a rule fails the gate.'));
+  if (!learnings.length) {
+    const s = slot();
+    mountEmpty(s, { title: 'No learnings yet', body: 'weave learn add "Orders go through the BFF" --about "GET /v1/orders" --why "…" writes one; weave learn seed drafts some from reverts, commits and PR reviews.' });
+    body.append(s);
+    return;
+  }
+  const rank = (l: Learning): number => (l.rule?.severity === 'error' ? 0 : l.rule ? 1 : l.kind === 'warning' ? 2 : l.kind === 'ruled-out' ? 3 : 4);
+  const active = learnings.filter((l) => !l.draft).sort((a, b) => rank(a) - rank(b) || (b.date ?? '').localeCompare(a.date ?? ''));
+  for (const l of active) body.append(learningCard(l));
+  const drafts = learnings.filter((l) => l.draft);
+  if (drafts.length) {
+    body.append(el('div', 'w-h', `Drafts to review (${drafts.length})`));
+    body.append(el('div', 'w-desc', 'Seeded from history. A draft stays out of context and the gate until you accept it.'));
+    for (const l of drafts) body.append(learningCard(l));
+  }
+};
+
+const loadLearnings = async (): Promise<void> => {
+  if (!directory) return;
+  try {
+    const r = await get<{ learnings?: Learning[]; error?: string }>('/learnings');
+    learnings = r.learnings ?? null;
+    learningsError = r.error ?? null;
+  } catch (e) {
+    learningsError = (e as Error).message;
+  }
+  paint();
+};
+
+const acceptLearning = async (name: string): Promise<void> => {
+  try {
+    const r = await call<{ ok?: boolean; error?: string }>('POST', '/learning-accept', {}, { name });
+    if (r.error) host.toast({ kind: 'error', message: r.error });
+    else host.toast({ kind: 'success', message: 'Accepted. Commit it so the team gets it.' });
+  } catch (e) {
+    host.toast({ kind: 'error', message: (e as Error).message });
+  }
+  await loadLearnings();
+};
+
 // ---------------------------------------------------------------- Settings
 
 const paintSettings = (): void => {
@@ -752,6 +862,7 @@ const refresh = async (): Promise<void> => {
   }
   if (tab === 'changes') void loadChanges();
   void loadSpecs();
+  if (tab === 'learnings') void loadLearnings();
   paint();
 };
 
@@ -771,7 +882,7 @@ host.onItem(onItem);
 host.onDirectory((dir) => {
   if (dir === directory) return;
   directory = dir;
-  overview = null; hits = []; stack = []; changes = null; error = null; specs = null; specView = { kind: 'list' }; newChange = null;
+  overview = null; hits = []; stack = []; changes = null; error = null; specs = null; specView = { kind: 'list' }; newChange = null; learnings = null; learningsError = null;
   paint();
   void refresh();
   if (query.trim()) void runSearch();

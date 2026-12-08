@@ -46,6 +46,22 @@ test('gate output', () => {
   assert.equal(m.view({ pending: 'wait' }).rows[0].text, 'wait');
 });
 
+test('gate output with a team learning', () => {
+  const out = [
+    'check: 1 file(s) → 5 endpoint(s), 3 page(s), 1 test(s)',
+    '  FAIL learning "Screens fetch one order through getOrder": new call to GET /api/orders/:id at web/src/pages/Cart.tsx:5 (.weave/learnings/one-order.md)',
+    '  learn Orders are never deleted (.weave/learnings/orders-kept.md)',
+    '  learn +2 more: weave learn list',
+  ].join('\n');
+  const c = m.parseCheck({ code: 1, out });
+  assert.deepEqual(c.fails.map((f) => [f.label, f.at, f.why, f.learning]), [[
+    'Screens fetch one order through getOrder', 'web/src/pages/Cart.tsx:5', 'new call to GET /api/orders/:id', '.weave/learnings/one-order.md',
+  ]]);
+  assert.deepEqual(c.learns, ['Orders are never deleted (.weave/learnings/orders-kept.md)']);
+  const v = m.view({ code: 1, out });
+  assert.equal(v.rows[1].content.text, 'new call to GET /api/orders/:id');
+});
+
 test('git status', () => {
   assert.deepEqual(m.parseStatus(' M a.ts\n?? b.ts\nR  old.ts -> new.ts\n D gone.ts\n'), [
     { file: 'a.ts', state: 'changed' }, { file: 'b.ts', state: 'new' }, { file: 'new.ts', state: 'renamed' }, { file: 'gone.ts', state: 'deleted' },

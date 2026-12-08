@@ -258,6 +258,12 @@ const fingerprint = async (dir) => {
 
 // "  FAIL removed endpoint still called: GET /tags from web/api.js:218 (closest now: GET /tag-list)"
 export const parseFail = (text) => {
+  // A team learning's rule: `learning "<title>": <what> at <file:line> (<path>)`.
+  const learned = /^learning "(.+)": (.+?) at (\S+?)(?::(\d+))? \((\.weave\/learnings\/[^)]+)\)/.exec(text);
+  if (learned) {
+    const at = learned[4] ? `${learned[3]}:${learned[4]}` : learned[3];
+    return { label: learned[1], closest: '', at, text, why: learned[2], learning: learned[5] };
+  }
   const closest = /\(closest(?: now)?: ([^)]+)\)/.exec(text)?.[1] ?? '';
   const call = /\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|QUERY|MUTATION|ANY) (\S+)/.exec(text);
   const at = / from (\S+:\d+)/.exec(text)?.[1] ?? '';
@@ -272,6 +278,7 @@ export const parseCheck = (result) => {
     fails: lines.filter((l) => l.startsWith('  FAIL ')).map((l) => parseFail(l.slice(7))),
     warns: lines.filter((l) => l.startsWith('  warn ')).map((l) => l.slice(7)),
     tests: lines.filter((l) => l.startsWith('  run ')).map((l) => l.slice(6).trim()),
+    learns: lines.filter((l) => l.startsWith('  learn ') && !l.startsWith('  learn +')).map((l) => l.slice(8)),
   };
 };
 
@@ -288,8 +295,8 @@ export const view = (result) => {
     tooltip: c.head,
   }];
   c.fails.slice(0, MAX_FAILS).forEach((f, i) => rows.push({
-    kind: 'line', id: `fail-${i}`, label: f.label, icon: 'link-unlink',
-    content: { kind: 'text', text: f.closest ? `closest now: ${f.closest}` : 'no route serves it' },
+    kind: 'line', id: `fail-${i}`, label: f.label, icon: f.learning ? 'lightbulb-line' : 'link-unlink',
+    content: { kind: 'text', text: f.why || (f.closest ? `closest now: ${f.closest}` : 'no route serves it') },
     value: f.at, valueTone: 'muted', tooltip: f.text,
   }));
   if (c.fails.length > MAX_FAILS) rows.push({ kind: 'note', id: 'more', text: `${c.fails.length - MAX_FAILS} more in the weave panel`, tone: 'error' });
@@ -623,6 +630,11 @@ const panel = async (req, url, dir) => {
       return specRead(weave, dir, url.searchParams.get('path'));
     case '/plan':
       return plan(weave, dir, url.searchParams.get('change') ?? '', url.searchParams.get('task') ?? '');
+    case '/learnings': {
+      const r = await run(weave, ['learn', 'list', '--json', '--root', dir], dir, 20_000);
+      if (r.missing || r.code !== 0) return [200, { error: r.code === 2 ? 'This weave has no learnings yet; update it in Settings.' : 'weave could not read the learnings.' }];
+      try { return [200, { learnings: JSON.parse(r.out) }]; } catch { return [200, { error: 'weave could not read the learnings.' }]; }
+    }
   }
   return [404, { message: 'not found' }];
 };
@@ -748,7 +760,7 @@ const readBody = async (req) => {
   try { return JSON.parse(body || '{}'); } catch { return null; }
 };
 
-const PANEL = new Set(['/overview', '/node', '/search', '/context', '/impact', '/changes', '/about', '/specs', '/spec', '/plan']);
+const PANEL = new Set(['/overview', '/node', '/search', '/context', '/impact', '/changes', '/about', '/specs', '/spec', '/plan', '/learnings']);
 const SPEC_WRITES = { '/spec/save': specSave, '/spec/new': specNew, '/spec/task': specTask };
 
 export const server = http.createServer(async (req, res) => {
@@ -787,6 +799,18 @@ export const server = http.createServer(async (req, res) => {
       saveSettings(next);
       await publishInstructions();
       return json(res, 200, about());
+    }
+    if (req.method === 'POST' && url.pathname === '/learning-accept') {
+      // A seeded draft becomes active. Only the name travels; weave checks it.
+      const body = await readBody(req);
+      const dir = url.searchParams.get('directory') ?? '';
+      if (!body || typeof body.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(body.name) || !path.isAbsolute(dir) || !existsSync(dir)) {
+        return json(res, 400, { message: 'bad request' });
+      }
+      const weave = await resolveWeave();
+      if (!weave) return json(res, 200, { error: weaveState.error ?? 'weave is not available.' });
+      const r = await run(weave, ['learn', 'accept', body.name, '--root', dir], dir, 20_000);
+      return json(res, 200, r.code === 0 ? { ok: true } : { error: (r.out || 'could not accept it').trim() });
     }
     if (req.method === 'POST' && url.pathname === '/update') {
       const r = weaveState.source === 'download' ? await maybeUpdate(true) : { updated: false, reason: 'weave comes from PATH; update it there' };
