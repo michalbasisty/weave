@@ -23,6 +23,34 @@ jobs:
       - run: go test ./...
       - run: go build ./cmd/weave
 
+  install:
+    name: install script (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: install.sh installs the latest release
+        if: runner.os != 'Windows'
+        run: |
+          WEAVE_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+          "$RUNNER_TEMP/bin/weave" version
+      - name: install.sh refuses a pinned release that does not exist
+        if: runner.os != 'Windows'
+        run: |
+          if WEAVE_VERSION=0.0.0-none WEAVE_INSTALL_DIR="$RUNNER_TEMP/none" sh install.sh; then exit 1; fi
+          test ! -e "$RUNNER_TEMP/none/weave"
+      - name: install.ps1 installs the latest release
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:WEAVE_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'bin'
+          ./install.ps1
+          & (Join-Path $env:WEAVE_INSTALL_DIR 'weave.exe') version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
   unix-security:
     name: unix containment security (${{ matrix.os }})
     strategy:

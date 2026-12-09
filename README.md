@@ -21,9 +21,14 @@ when configured with a model API key.
 ## Try it in 30 seconds
 
 ```bash
-go install github.com/michalbasisty/weave/cmd/weave@latest   # Go 1.25+, or grab a release binary
+curl -fsSL https://raw.githubusercontent.com/michalbasisty/weave/main/install.sh | sh
 weave demo --live
 ```
+
+On Windows, in PowerShell: `irm https://raw.githubusercontent.com/michalbasisty/weave/main/install.ps1 | iex`.
+Both scripts download the release binary for your machine and check it against the release's
+`checksums.txt` before installing it. With Go 1.25+ you can also run
+`go install github.com/michalbasisty/weave/cmd/weave@latest`.
 
 `weave demo` unpacks a small Express + React + Prisma shop into a temporary folder and maps
 it. Then it renames `GET /api/orders` the way an agent would and runs the gate. The gate fails,
