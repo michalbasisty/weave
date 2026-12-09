@@ -131,6 +131,27 @@ working tree, so there is nothing to click, and it keeps up on a 2,458-file mono
 
 <img src="docs/img/live.gif" alt="weave live on RealWorld: an edit to the article controller lights up 11 endpoints, 8 screens and 2 tables; renaming GET /tags turns it red with 8 screens still calling it and a did-you-mean line to GET /tag-list; fixing the front-end call turns it green and the gate passes." width="100%">
 
+### What the team already decided
+
+An agent also undoes decisions it never heard about. weave keeps them as **learnings**: short
+files in `.weave/learnings/`, committed with the code and pinned to the routes, screens,
+tables and paths they are about. The agent sees one only when it touches what it is about, as
+one `learned` line in `context`; one with a rule fails the gate when a change adds what it
+forbids:
+
+```console
+$ weave learn add "Screens fetch one order through getOrder, never with a raw call" \
+    --about web/src/api/orders.ts --forbid-call "GET /api/orders/:id" --from "web/src/pages/**" \
+    --why "The raw route skips the x-user header the http wrapper adds."
+$ weave check
+check: 1 file(s) → 5 endpoint(s), 3 page(s), 1 test(s)
+  FAIL learning "Screens fetch one order through getOrder, never with a raw call": new call to GET /api/orders/:id at web/src/pages/Cart.tsx:5 (.weave/learnings/screens-fetch-one-order-through-getorder.md)
+  learn Orders are never deleted; we tried soft delete and ruled it out (.weave/learnings/orders-are-never-deleted.md)
+```
+
+`weave learn seed` drafts a first set from reverts, commit messages and merged PR review
+comments for you to accept. [How learnings work](docs/REFERENCE.md#team-learnings).
+
 ## Why not grep and read the files?
 
 In a modern stack the URL is often not written down anywhere. tRPC builds it from nested
@@ -224,7 +245,7 @@ suites in headless Chrome, and the gate itself on a fixture app:
 
 | suite | what it holds |
 |---|---|
-| 324 Go tests (`go test ./...`) | extractors for every supported stack, the graph, the gate, the PR comment and its diagram, the MCP server, the panel's API and the live map |
+| 347 Go tests (`go test ./...`) | extractors for every supported stack, the graph, the gate, the PR comment and its diagram, the MCP server, the panel's API and the live map |
 | a regression repo (`test/integration`) | every shape that once caused a false FAIL on a real repository, rebuilt as one small repo so the bug can't come back unnoticed |
 | `weave demo` end to end | the sample shop must fail on the rename with the right screens and route, then pass after the fix |
 | the panel in headless Chrome (`test/ui/panel.mjs`) | menus, specs, editing and saving a spec, the Check button and its exit 0/1/2 verdict, file links, the wiki |

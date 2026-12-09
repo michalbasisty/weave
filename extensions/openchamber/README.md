@@ -14,6 +14,9 @@ install. Add the extension, allow its local service, and open a web app project.
   proposal, tasks and spec delta, and hand the next task to an agent: **Start a session on it**
   opens a new session (or one in a new worktree) with the task, its plan and the files it
   touches. **New change** creates a record. Capability specs are listed and open the same way.
+- **Learnings**: what your team decided, ruled out and enforces about the app, from
+  `.weave/learnings/`. Rules come first; drafts seeded by `weave learn seed` have an **Accept**
+  button, and any learning can be added to the chat. Needs weave 0.11.0 or newer.
 - **The agent knows weave is there.** Every session gets a short note on when to call it, and
   after each agent turn that changed the code, the gate runs. If the turn broke a call, that
   session is told what broke, once per failure.
@@ -59,8 +62,8 @@ What you approve:
   `turn-finished`) and the local service, which keeps running.
 - `service/main.js`: the service. Plain Node, no packages.
   - `GET /status` serves the Work Status section.
-  - `/overview`, `/node`, `/search`, `/context`, `/impact`, `/changes` and `/about` serve
-    the panel, and `POST /settings` and `/update` change it.
+  - `/overview`, `/node`, `/search`, `/context`, `/impact`, `/changes`, `/learnings` and `/about`
+    serve the panel, and `POST /settings`, `/update` and `/learning-accept` change it.
   - `/specs`, `/spec` and `/plan` serve the Specs tab, and `POST /spec/save`, `/spec/new`
     and `/spec/task` change spec files.
   - `/mentions/search` and `/mentions/resolve` serve the @ menu.

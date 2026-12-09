@@ -76,6 +76,8 @@ func main() {
 		code = cmdRecall()
 	case "memory":
 		code = cmdMemory()
+	case "learn", "learnings":
+		code = cmdLearn()
 	case "doctor", "status":
 		code = cmdDoctor()
 	case "perf":
@@ -176,6 +178,10 @@ func helpText() string {
   weave remember --note "…" <file...>   leave a note for the next session
   weave recall  [file...]       notes for these files
   weave memory                  all notes (--prune drops ownership notes and repeats, --clear drops all)
+  weave learn   [list]          the team's learnings: decisions, rules, what was ruled out (.weave/learnings)
+  weave learn   add "…" --about <target>   write one; --forbid-call / --forbid-text make the gate enforce it
+  weave learn   seed            drafts from reverts, commit messages and merged PR reviews
+  weave learn   for <file...>   the learnings a change to these files reaches
   weave check   [file...]       fail when a change breaks a contract (exit 1), or cannot run (exit 2; no args: git diff)
                 [--format text|markdown|json|sarif]  a report for a person, a PR, a script or code scanning
   weave hook                    check for an agent hook: exit 2 broken, exit 1 could not run

@@ -38,7 +38,28 @@ type openCodeFile struct {
 	Mcp map[string]localConfig `json:"mcp"`
 }
 
-var weaveLine = regexp.MustCompile(`(?m)^\.weave/?$`)
+var (
+	weaveLine     = regexp.MustCompile(`(?m)^/?\.weave/?[ \t]*$`)
+	weaveStarLine = regexp.MustCompile(`(?m)^/?\.weave/\*[ \t]*$`)
+	learningsLine = regexp.MustCompile(`(?m)^!/?\.weave/learnings/?[ \t]*$`)
+)
+
+// gitignoreWeave keeps weave's cache out of git and its learnings in: `.weave/*`
+// with `!.weave/learnings/`. A plain `.weave/` line ignores the directory itself,
+// which no later rule can undo, so it is replaced. It returns the new text and
+// what changed, or "" when the file already says it.
+func gitignoreWeave(text string) (string, string) {
+	if learningsLine.MatchString(text) && (weaveStarLine.MatchString(text) || !weaveLine.MatchString(text)) {
+		return text, ""
+	}
+	if loc := weaveLine.FindStringIndex(text); loc != nil {
+		return text[:loc[0]] + ".weave/*\n!.weave/learnings/" + text[loc[1]:], ".weave/ → .weave/* + !.weave/learnings/ (learnings are committed)"
+	}
+	if loc := weaveStarLine.FindStringIndex(text); loc != nil {
+		return text[:loc[1]] + "\n!.weave/learnings/" + text[loc[1]:], "+= !.weave/learnings/"
+	}
+	return strings.TrimRight(text, "\n") + "\n.weave/*\n!.weave/learnings/\n", "+= .weave/* !.weave/learnings/"
+}
 
 func cmdInit() int {
 	exe, err := os.Executable()
@@ -255,15 +276,13 @@ func cmdInit() int {
 	}
 
 	gi := filepath.Join(root, ".gitignore")
-	if pathExists(gi) {
-		text, err := os.ReadFile(gi)
-		if err == nil && !weaveLine.Match(text) {
-			s := strings.TrimRight(string(text), "\n")
-			if err := os.WriteFile(gi, []byte(s+"\n.weave/\n"), 0o644); err == nil {
-				did = append(did, ".gitignore += .weave/")
+	if text, err := os.ReadFile(gi); err == nil {
+		if out, change := gitignoreWeave(string(text)); change != "" {
+			if os.WriteFile(gi, []byte(out), 0o644) == nil {
+				did = append(did, ".gitignore "+change)
 			}
 		}
-	} else if os.WriteFile(gi, []byte(".weave/\n"), 0o644) == nil {
+	} else if os.IsNotExist(err) && os.WriteFile(gi, []byte(".weave/*\n!.weave/learnings/\n"), 0o644) == nil {
 		did = append(did, ".gitignore")
 	}
 

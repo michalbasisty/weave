@@ -34,6 +34,11 @@ weave delta   [ref]        # what the graph gained or lost
 weave remember --note "…" <file...>
 weave recall  [file...]
 weave memory               # all notes (--prune drops ownership notes and repeats, --clear drops all)
+weave learn   [list]       # the team's learnings (--drafts, --json); see "Team learnings"
+weave learn   add "…" --about <target> [--why …] [--kind …] [--forbid-call "GET /x" [--from glob]] [--forbid-text re [--in glob]] [--warn]
+weave learn   for <file...>  # the learnings a change to these files reaches
+weave learn   show|accept|rm <name>   # accept --all accepts every draft
+weave learn   seed [--commits N] [--prs N] [--repo owner/name] [--max N]
 weave gain    [--since N]  # tokens served over the last N days
 weave evidence [REQ...]    # which requirements a JUnit report proves
 weave doctor               # graph health and what it could not read
@@ -373,6 +378,58 @@ Four small pieces, stored beside the graph (inside `.weave/`, never committed):
 `context --depth code` is the one place a tool returns source: up to three 15-line windows at
 the anchors, opt-in, capped by the same budget, and it refuses `.env`, keys, certificates and
 anything outside the repo.
+
+## Team learnings
+
+Notes from `remember` are a local scratch pad. Learnings are the team's, and they are
+committed: one short Markdown file per decision in `.weave/learnings/`, pinned to the parts of
+the map it is about. `weave init` writes `.weave/*` and `!.weave/learnings/` to `.gitignore`,
+so the cache stays out of git and the learnings go in (it replaces an older `.weave/` line,
+which would ignore them).
+
+```markdown
+---
+title: Screens fetch one order through getOrder, never with a raw call
+kind: rule                        # rule, decision, warning, ruled-out or note
+about: [web/src/api/orders.ts, table Order]
+forbid-call: GET /api/orders/:id  # the gate fails a new call to this route…
+from: web/src/pages/**            # …from these files (optional)
+forbid-text: "from 'axios'"       # or a new line matching this regular expression…
+in: web/src/pages/**              # …in these files (optional)
+severity: warn                    # warn instead of failing (default: fail)
+source: "PR #48, review by ana"   # quote values with a # or ": " in them
+date: "2026-12-08"
+---
+The raw route skips the x-user header the http wrapper adds.
+```
+
+**What it is about.** `about` takes endpoints (`GET /api/orders`, `endpoint /orders/*`),
+screens (`page /cart`), tables or models (`table Order`), modules (`module billing`) and
+paths or globs (`apps/web/**`). In a route, `*` is one segment, `**` any number, and a
+parameter in any router's spelling matches a parameter; the pattern may name the path's tail,
+since the mount prefix is not always where you expect it.
+
+**When it shows up.** Never on its own. `context` adds at most two `learned` lines, only for
+learnings about what that file declares or calls; `impact` lists those about everything the
+change reaches; `weave check` lists up to three as `learn` lines and the PR comment lists
+them under "Team learnings this change touches". The eval showed that extra context costs
+tokens on ordinary edits, so a learning that is not about what is being touched stays out.
+
+**What the gate enforces.** A learning with `forbid-call` or `forbid-text` fails `weave
+check` (or warns, with `severity: warn`) when the change *adds* a call or a line against it:
+`FAIL learning "…": new call to GET /api/orders/:id at web/src/pages/Cart.tsx:5`. What was
+already there is the team's known debt and is not judged again. The added lines are the git
+diff of the change (an untracked file counts whole); named files with no git change count
+whole. JSON and SARIF carry it as rule `learning-rule` with the learning's path. A learning
+whose file cannot be read is a warning, never silently skipped.
+
+**Seeding.** `weave learn seed` reads the last 300 commits and 30 merged pull requests and
+writes drafts: reverts become "Tried and reverted: …", a commit sentence that forbids
+something ("Do not retry a 4xx…") becomes a decision, and a review comment that gives a rule
+becomes one, ranked higher when reviewers raised it on more than one PR. Each is pinned to the
+files it came from that still exist. Pull requests need the GitHub CLI (`gh`), signed in.
+Drafts (`status: draft`) stay out of context and the gate until someone accepts them with
+`weave learn accept`, the Learnings view of `weave serve`, or the OpenChamber panel.
 
 ## Design rules
 
