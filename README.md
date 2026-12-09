@@ -224,7 +224,7 @@ suites in headless Chrome, and the gate itself on a fixture app:
 
 | suite | what it holds |
 |---|---|
-| 219 Go tests (`go test ./...`) | extractors for every supported stack, the graph, the gate, the PR comment and its diagram, the MCP server, the panel's API and the live map |
+| 324 Go tests (`go test ./...`) | extractors for every supported stack, the graph, the gate, the PR comment and its diagram, the MCP server, the panel's API and the live map |
 | a regression repo (`test/integration`) | every shape that once caused a false FAIL on a real repository, rebuilt as one small repo so the bug can't come back unnoticed |
 | `weave demo` end to end | the sample shop must fail on the rename with the right screens and route, then pass after the fix |
 | the panel in headless Chrome (`test/ui/panel.mjs`) | menus, specs, editing and saving a spec, the Check button and its exit 0/1/2 verdict, file links, the wiki |
